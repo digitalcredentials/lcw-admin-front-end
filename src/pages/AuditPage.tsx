@@ -2,17 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { listAudit, type AuditEntry } from '../lib/api'
-
-// Anything unrecognised shows its raw action rather than being labelled as one
-// of these: an aborted deletion shown as a completed one would be worse than
-// showing nothing.
-const LABELS: Record<string, string> = {
-  'account.delete': 'Account deleted',
-  'account.delete.aborted': 'Deletion recorded but not applied',
-  'admin.add': 'Admin registered',
-  'admin.rekey': 'Admin key changed',
-  'admin.remove': 'Admin removed'
-}
+import { ACTION_LABELS, targetKind } from '../lib/actions'
 
 export default function AuditPage() {
   const [entries, setEntries] = useState<AuditEntry[]>([])
@@ -67,7 +57,7 @@ export default function AuditPage() {
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">When</th>
                 <th scope="col" className="px-4 py-3 font-medium">Action</th>
-                <th scope="col" className="px-4 py-3 font-medium">Account</th>
+                <th scope="col" className="px-4 py-3 font-medium">Target</th>
                 <th scope="col" className="px-4 py-3 font-medium">By</th>
               </tr>
             </thead>
@@ -78,7 +68,10 @@ export default function AuditPage() {
                     {new Date(entry.createdAt).toLocaleString()}
                   </td>
                   <td className="px-4 py-3 text-gray-800">
-                    {LABELS[entry.action] ?? entry.action}
+                    {ACTION_LABELS[entry.action] ?? entry.action}
+                    {entry.action === 'alpha-invite.start' && entry.detail?.count !== undefined && (
+                      <span className="block text-xs text-gray-600">The next {entry.detail.count}</span>
+                    )}
                     {/* The correction's own explanation comes first: without
                         it the row shows only the justification for an action
                         that did not happen. */}
@@ -87,12 +80,7 @@ export default function AuditPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Link
-                      to={`/account?email=${encodeURIComponent(entry.targetEmail ?? '')}`}
-                      className="break-all text-indigo-700 hover:underline"
-                    >
-                      {entry.targetEmail}
-                    </Link>
+                    <Target entry={entry} />
                   </td>
                   <td className="px-4 py-3 text-xs break-all text-gray-600">
                     {entry.adminEmail}
@@ -114,5 +102,31 @@ export default function AuditPage() {
         </button>
       )}
     </Layout>
+  )
+}
+
+// Only a wallet account gets an account link. An invite run has no single
+// person, and a sign-up put back in the queue usually has no wallet account,
+// so a link there would lead to "No wallet account is registered".
+function Target({ entry }: { entry: AuditEntry }) {
+  const kind = targetKind(entry.action, entry.targetEmail)
+  if (kind === 'invite-runs') {
+    return <span className="text-gray-600">Alpha invites</span>
+  }
+  if (kind === 'sign-up') {
+    return (
+      <span className="break-all text-gray-800">
+        {entry.targetEmail}
+        <span className="block text-xs text-gray-500">Sign-up</span>
+      </span>
+    )
+  }
+  return (
+    <Link
+      to={`/account?email=${encodeURIComponent(entry.targetEmail ?? '')}`}
+      className="break-all text-indigo-700 hover:underline"
+    >
+      {entry.targetEmail}
+    </Link>
   )
 }
