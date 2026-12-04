@@ -37,6 +37,9 @@ export interface AuditEntry {
     why?: string
     // Set on the records add-admin.mjs writes, which are not signed requests.
     unauthenticated?: boolean
+    // On an alpha-invite.start: the run it asked for.
+    runId?: string
+    count?: number
   }
 }
 
