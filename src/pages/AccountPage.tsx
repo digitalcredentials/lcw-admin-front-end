@@ -11,18 +11,7 @@ import {
   type RemovedRow
 } from '../lib/api'
 import { download } from '../lib/download'
-
-// Every action the API records, including the corrections it appends when an
-// action was recorded and then did not apply. Anything unrecognised shows its
-// raw action rather than being labelled as one of these: mislabelling an
-// aborted deletion as a completed one would be worse than saying nothing.
-const ACTION_LABELS: Record<string, string> = {
-  'account.delete': 'Account deleted',
-  'account.delete.aborted': 'Deletion recorded but not applied',
-  'admin.add': 'Admin registered',
-  'admin.rekey': 'Admin key changed',
-  'admin.remove': 'Admin removed'
-}
+import { ACTION_LABELS } from '../lib/actions'
 
 // A request that failed without a readable status may or may not have been
 // carried out — see the CORS note in lib/api.ts. For a destructive action that
