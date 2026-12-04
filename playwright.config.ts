@@ -9,6 +9,8 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
+  // Specs only: the unit tests in tests/unit are node --test's.
+  testMatch: '**/*.spec.ts',
   projects: [{ name: 'Chromium', use: { ...devices['Desktop Chrome'] } }],
   // Starts the Vite dev server, or reuses one already running on 5174. The
   // wallet's own front end uses 5173, and both run side by side locally.
