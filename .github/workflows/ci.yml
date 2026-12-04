@@ -36,6 +36,7 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-# The Playwright suite (`npm run test:e2e`) is deliberately not run here. It
-# drives the deployed admin API, or the local stack described in AGENTS.md,
-# and needs AWS credentials or the local substitutes for both.
+# The Playwright suites (`npm run test:e2e`, `npm run test:e2e:alpha`) are
+# deliberately not run here. They drive the deployed admin API, or the local
+# stack described in AGENTS.md, and need AWS credentials or the local
+# substitutes for both.

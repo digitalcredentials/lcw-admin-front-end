@@ -11,7 +11,13 @@ export default defineConfig({
   },
   // Specs only: the unit tests in tests/unit are node --test's.
   testMatch: '**/*.spec.ts',
-  projects: [{ name: 'Chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // `npm run test:e2e`: the console against the admin API.
+    { name: 'Chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: 'alpha.spec.ts' },
+    // `npm run test:e2e:alpha`: the "Alpha sign-ups" tab, against the local
+    // stack in AGENTS.md, "The Alpha sign-ups tests".
+    { name: 'alpha', use: { ...devices['Desktop Chrome'] }, testMatch: 'alpha.spec.ts' }
+  ],
   // Starts the Vite dev server, or reuses one already running on 5174. The
   // wallet's own front end uses 5173, and both run side by side locally.
   webServer: {
