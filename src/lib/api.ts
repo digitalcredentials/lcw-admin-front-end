@@ -1,7 +1,9 @@
 import { Ed25519VerificationKey } from '@interop/ed25519-verification-key'
 import { Ed25519Signature2020 } from '@interop/ed25519-signature'
-import { ZcapClient } from '@interop/ezcap'
+import { ZcapClient, generateZcapUri } from '@interop/ezcap'
+import { signCapabilityInvocation } from '@interop/http-signature-zcap-invoke'
 import { getSession } from './session'
+import { isAlphaSignups, type Failure } from './alpha'
 
 export interface Account {
   email: string
@@ -62,6 +64,27 @@ export class ApiError extends Error {
   }
 }
 
+// An answer that arrived but isn't in a shape this console reads.
+export class UnreadableAnswerError extends ApiError {
+  constructor(status: number) {
+    super(status, 'An answer this console cannot read.')
+  }
+}
+
+// What came of a request that failed (lib/alpha.ts, Failure). The same rule
+// as AccountPage's actionFailureMessage: anything but an ApiError never
+// reached the network (a session key that couldn't be rehydrated, a request
+// that couldn't be signed), so it is certain nothing happened; an ApiError
+// with status 0 is the opposite, where it can't be told. No session is an
+// ApiError 401, as the API would answer.
+export function failureOf(error: unknown): Failure {
+  if (!(error instanceof ApiError)) return { kind: 'not-sent' }
+  if (error instanceof UnreadableAnswerError) return { kind: 'unreadable' }
+  if (error.status === 0) return { kind: 'no-answer' }
+  const words = (error.data as { error?: unknown } | undefined)?.error
+  return { kind: 'answer', status: error.status, data: error.data, ...(typeof words === 'string' ? { error: words } : {}) }
+}
+
 const base = (import.meta.env.VITE_ADMIN_API_BASE_URL ?? '').replace(/\/+$/, '')
 
 // The admin key pair is derived from the passphrase: SHA-256(passphrase) as the
@@ -87,6 +110,16 @@ export function pathSegment(email: string): string {
   return encodeURIComponent(email).replace(/%40/g, '@').replace(/%2B/gi, '+')
 }
 
+// The signed-in admin's key. No session answers as the API would, with a
+// 401, before anything is sent.
+async function currentKeyPair() {
+  const session = getSession()
+  if (!session) {
+    throw new ApiError(401, 'Not signed in.')
+  }
+  return Ed25519VerificationKey.from(session.exportedKeyPair)
+}
+
 function clientFor(keyPair: Ed25519VerificationKey) {
   return new ZcapClient({
     SuiteClass: Ed25519Signature2020,
@@ -104,15 +137,7 @@ async function request<T>(
   json?: object,
   keyPairOverride?: Ed25519VerificationKey
 ): Promise<T> {
-  let keyPair = keyPairOverride
-  if (!keyPair) {
-    const session = getSession()
-    if (!session) {
-      throw new ApiError(401, 'Not signed in.')
-    }
-    keyPair = await Ed25519VerificationKey.from(session.exportedKeyPair)
-  }
-
+  const keyPair = keyPairOverride ?? (await currentKeyPair())
   try {
     const response = await clientFor(keyPair).request({
       url: `${base}${path}`,
@@ -202,4 +227,104 @@ export function deleteAccount(email: string) {
 export function listAudit(cursor?: string) {
   const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
   return request<{ entries: AuditEntry[]; nextCursor?: string }>('GET', `/audit${suffix}`)
+}
+
+// ---- Alpha sign-ups (lcw-admin-back-end#5). The JSON these routes answer is
+// pinned in the comment on that issue; lib/alpha.ts holds its shapes and what
+// the tab does with each answer.
+
+// Signs and sends one request, as `request` does, but with a time limit of
+// its own and never retried. The alpha routes need both, and the client
+// `request` uses has neither: it gives up after 10 seconds, which would lose
+// a slow but successful start (POST /alpha-invites can take up to 20), and it
+// retries a GET on a 5xx by itself, which would break "one request at a time"
+// while following a run. Giving up on a request is not cancelling it on the
+// server: an answer that arrives after the time limit reads as no answer.
+async function signedFetch(
+  method: 'GET' | 'POST',
+  path: string,
+  { json, timeoutMs, signal }: { json?: object; timeoutMs: number; signal?: AbortSignal }
+): Promise<unknown> {
+  const url = `${base}${path}`
+  const keyPair = await currentKeyPair()
+  // A request that can't be signed throws here, before anything is sent
+  const signed = await signCapabilityInvocation({
+    url,
+    method,
+    headers: { accept: 'application/json' },
+    ...(json === undefined ? {} : { json }),
+    invocationSigner: keyPair.signer(),
+    capability: await generateZcapUri({ url }),
+    capabilityAction: method
+  })
+  const headers = Object.fromEntries(
+    Object.entries(signed).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+  )
+
+  // Aborted when the time is up, or when the caller stops waiting (`signal`).
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const stop = () => controller.abort()
+  signal?.addEventListener('abort', stop)
+  if (signal?.aborted) controller.abort()
+  let status: number
+  let text: string
+  try {
+    // The body is the same JSON.stringify the digest was computed over.
+    const response = await fetch(url, {
+      method,
+      headers,
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+      signal: controller.signal
+    })
+    status = response.status
+    text = await response.text()
+  } catch {
+    // Refused without CORS headers (an authorizer denial under sam local),
+    // unreachable, or given up on: from here, these can't be told apart.
+    throw new ApiError(0, 'No answer from the admin API.')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', stop)
+  }
+
+  let data: unknown
+  try {
+    data = text ? JSON.parse(text) : undefined
+  } catch {
+    data = undefined
+  }
+  if (status >= 200 && status < 300) {
+    return data
+  }
+  const message = (data as { error?: unknown } | undefined)?.error
+  throw new ApiError(status, typeof message === 'string' ? message : `The admin API answered ${status}.`, data)
+}
+
+// Over the routes' own time limits (10 seconds for the GETs, 20 for the
+// POSTs), so a slow answer still arrives.
+const GET_TIMEOUT_MS = 15_000
+const POST_TIMEOUT_MS = 30_000
+
+export async function getAlphaSignups(next: number) {
+  const data = await signedFetch('GET', `/alpha-signups?next=${next}`, { timeoutMs: GET_TIMEOUT_MS })
+  if (!isAlphaSignups(data)) throw new UnreadableAnswerError(200)
+  return data
+}
+
+// Its answer is checked by lib/alpha.ts, startAccepted.
+export function startInvites(count: number, ifLastRun: string | null) {
+  return signedFetch('POST', '/alpha-invites', { json: { count, ifLastRun }, timeoutMs: POST_TIMEOUT_MS })
+}
+
+// Its answer is checked by lib/alpha.ts, onAnswer.
+export function getInviteRun(runId: string, signal?: AbortSignal) {
+  return signedFetch('GET', `/alpha-invites/${encodeURIComponent(runId)}`, { timeoutMs: GET_TIMEOUT_MS, signal })
+}
+
+export function putBackSignup(email: string) {
+  return signedFetch('POST', `/alpha-signups/${pathSegment(email)}/put-back`, {
+    json: {},
+    timeoutMs: POST_TIMEOUT_MS
+  })
 }
