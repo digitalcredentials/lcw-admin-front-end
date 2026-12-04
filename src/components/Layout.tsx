@@ -37,6 +37,7 @@ export default function Layout({ children }: Props) {
           <nav className="flex items-center gap-1">
             {tab('/accounts', 'Accounts')}
             {tab('/activity', 'Activity')}
+            {tab('/alpha-signups', 'Alpha sign-ups')}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <span className="text-xs text-gray-500" title={session?.did}>

@@ -3,6 +3,7 @@ import LoginPage from './pages/LoginPage'
 import AccountsPage from './pages/AccountsPage'
 import AccountPage from './pages/AccountPage'
 import AuditPage from './pages/AuditPage'
+import AlphaSignupsPage from './pages/AlphaSignupsPage'
 import RequireAuth from './components/RequireAuth'
 
 function App() {
@@ -34,6 +35,14 @@ function App() {
           element={
             <RequireAuth>
               <AuditPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/alpha-signups"
+          element={
+            <RequireAuth>
+              <AlphaSignupsPage />
             </RequireAuth>
           }
         />
