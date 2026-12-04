@@ -32,6 +32,7 @@ API behind it have no access to whatsoever.
 | **Account** | One account, its contact choice, what admins have done to it, and deleting it |
 | **Delete** | Remove the account row, keeping a copy that can restore it |
 | **Activity** | Everything every admin has done, newest first, paged |
+| **Alpha sign-ups** | Who's waiting for an alpha invite, inviting the next group, the last run, and putting failed sign-ups back |
 
 There is no way to create a wallet account here. Registration stays
 user-initiated, through the wallet's own email confirmation flow.
@@ -80,6 +81,38 @@ something irreversible:
   plainly that nothing was changed. And once a deletion has been confirmed,
   nothing afterwards can report it as uncertain - if the removed row cannot be
   downloaded it is put on screen instead, rather than lost.
+
+## Alpha sign-ups
+
+People sign up for the alpha on the welcome page (lcw-welcome). The first 100
+are invited straight away; the rest wait in a queue, in sign-up order. This tab
+shows the counts, who's next in line, the last run, and the sign-ups set aside
+because the email service refused their address 3 times, each with "Put back
+in the queue". The routes and their JSON are lcw-admin-back-end's (the comment
+pinned on its issue #5).
+
+What it guarantees:
+
+- **The admin sees who a run would invite before anything is sent.** The
+  run is sent at most the number confirmed, starting with the people shown.
+  Someone who signed up in the last few seconds may be counted but not yet
+  listed, and the screen says so. The start carries the last run that screen
+  showed, so if another run has started since, it is refused and the tab
+  shows that run instead. The confirm screen sends once.
+- **Two admins at once invite N people, not 2N.** A start is refused while a
+  run is going, and the button is off, with the reason shown.
+- **It never says "didn't start" unless that's certain.** It follows the run
+  by its own `runId` until it is done, refused or cut off, and says plainly
+  when it can't tell: no sign of the run after 90 seconds, a result that can't
+  be shown, or about 2 minutes of errors. A start with no answer may have
+  started, and the tab says so.
+- **Nothing on the page is older than the run it's about.** From the review
+  until "Look again", the page shows only the invite panel, so the admin
+  can't put anyone back in the queue meanwhile.
+
+A run keeps counts, not names. Who was invited is kept with each sign-up in
+lcw-welcome's table. In the Activity tab, a run's target is "Alpha invites"
+and a put-back's is a sign-up, neither with an account link.
 
 ## Signing in
 
@@ -179,6 +212,10 @@ kept. It seeds two throwaway accounts of its own (one that agreed to be
 contacted, one registered before the question) and removes them afterwards, so
 it never touches anyone else's. With the console on another port, set
 `BASE_URL` (Playwright otherwise starts or reuses whatever answers on `5174`).
+
+The "Alpha sign-ups" tests are separate: `npm run test:e2e:alpha` (see
+`AGENTS.md`). The tab's rules have unit tests of their own, `npm run
+test:unit`, which need nothing running.
 
 Two things the suite has to work around, both worth knowing:
 
